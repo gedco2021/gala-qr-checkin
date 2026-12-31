@@ -1,0 +1,179 @@
+
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gala Dinner - QR Check-in</title>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f1f5f9;
+      margin: 0;
+      padding: 20px;
+      text-align: center;
+    }
+    .container {
+      max-width: 480px;
+      margin: auto;
+      background: white;
+      padding: 22px;
+      border-radius: 16px;
+      box-shadow: 0 3px 15px #0002;
+    }
+    h2 { color: #14532d; }
+    #reader { width: 100%; margin: 20px auto; }
+    button {
+      padding: 13px 22px;
+      border: 0;
+      border-radius: 8px;
+      background: #15803d;
+      color: white;
+      font-size: 16px;
+    }
+    #result {
+      margin-top: 18px;
+      padding: 15px;
+      border-radius: 10px;
+      background: #f1f5f9;
+      line-height: 1.6;
+      overflow-wrap: anywhere;
+    }
+    .success { color: #166534; }
+    .error { color: #b91c1c; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>GALA DINNER</h2>
+    <h3>HÀNH TRÌNH XANH</h3>
+    <p>HỆ THỐNG QUÉT QR CHECK-IN</p>
+
+    <button id="startBtn" onclick="startScanner()">
+      MỞ CAMERA QUÉT QR
+    </button>
+
+    <div id="reader"></div>
+    <div id="result">Vui lòng nhấn nút để mở camera.</div>
+  </div>
+
+<script>
+const API_URL =
+"https://script.google.com/macros/s/AKfycbxlDyQ_sz_RfH4jznZ69AldbqoULgXIi8M-wcGrOcJRqW03EtvaS9LTbZdXTWT2G7Ep/exec";
+
+let scanner = null;
+let processing = false;
+
+function showResult(message, type) {
+  const box = document.getElementById("result");
+  box.className = type;
+  box.innerHTML = message;
+}
+
+async function startScanner() {
+  if (scanner) return;
+
+  try {
+    scanner = new Html5Qrcode("reader");
+
+    await scanner.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: { width: 230, height: 230 } },
+      onScanSuccess
+    );
+
+    document.getElementById("startBtn").disabled = true;
+    showResult("Camera đã sẵn sàng. Hãy hướng camera vào mã QR.", "success");
+
+  } catch (error) {
+    scanner = null;
+    showResult(
+      "Không mở được camera. Hãy kiểm tra quyền camera và kết nối HTTPS.",
+      "error"
+    );
+  }
+}
+
+function onScanSuccess(decodedText) {
+  if (processing) return;
+
+  const guestCode = decodedText.trim();
+
+  // Chỉ chấp nhận mã khách dạng KH001, KH002...
+  if (!/^KH\d{3,}$/.test(guestCode)) {
+    showResult("Mã QR không đúng định dạng mã khách mời.", "error");
+    return;
+  }
+
+  processing = true;
+  if (scanner) scanner.pause(true);
+
+  showResult("Đang xác nhận thông tin khách mời...", "");
+
+  const callbackName = "guestCheckInCallback";
+
+  window[callbackName] = function(result) {
+    delete window[callbackName];
+    clearTimeout(timeout);
+    script.remove();
+
+    if (result.success) {
+      showResult(
+        "<h3>CHECK-IN THÀNH CÔNG</h3>" +
+        "<b>Khách:</b> " + escapeHTML(result.name) + "<br>" +
+        "<b>Đơn vị:</b> " + escapeHTML(result.company || "") + "<br>" +
+        "<b>Thời gian:</b> " + escapeHTML(result.time),
+        "success"
+      );
+    } else {
+      showResult(
+        "<h3>" + (result.duplicate ? "KHÁCH ĐÃ CHECK-IN" : "KHÔNG THÀNH CÔNG") +
+        "</h3>" + escapeHTML(result.message),
+        "error"
+      );
+    }
+
+    setTimeout(() => {
+      processing = false;
+      if (scanner) scanner.resume();
+    }, 4000);
+  };
+
+  const script = document.createElement("script");
+  script.src = API_URL +
+    "?action=checkin&code=" + encodeURIComponent(guestCode) +
+    "&callback=" + callbackName;
+
+  const timeout = setTimeout(() => {
+    delete window[callbackName];
+    script.remove();
+    showResult("Không nhận được phản hồi từ máy chủ. Vui lòng thử lại.", "error");
+    processing = false;
+    if (scanner) scanner.resume();
+  }, 15000);
+
+  script.onerror = () => {
+    clearTimeout(timeout);
+    delete window[callbackName];
+    script.remove();
+    showResult("Lỗi kết nối máy chủ. Vui lòng thử lại.", "error");
+    processing = false;
+    if (scanner) scanner.resume();
+  };
+
+  document.body.appendChild(script);
+}
+
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[char]);
+}
+</script>
+</body>
+</html>
